@@ -18,5 +18,5 @@
 - [x] `RehydrateView.swift` für die Rückübersetzung von KI-Antworten inkl. Klartext-Kopieren
 
 ## Meilenstein 4: Feinschliff & manuelle Kontrolle [Agent: Mistral Large 4 / OpenAI Codex]
-- [ ] `EntityReviewSheet.swift`: Einzelne erkannte Begriffe per Tap freigeben oder eigene Wörter manuell zur Schwärzungsliste hinzufügen
-- [ ] Abschlussprüfung gegen `AGENTS.md` und Test mit deutschen Beispieldokumenten (Arztbrief & Mietvertrag)
+- [x] `EntityReviewSheet.swift`: Einzelne erkannte Begriffe per Tap freigeben oder eigene Wörter manuell zur Schwärzungsliste hinzufügen
+- [x] Abschlussprüfung gegen `AGENTS.md` und Test mit deutschen Beispieldokumenten (Arztbrief & Mietvertrag)
