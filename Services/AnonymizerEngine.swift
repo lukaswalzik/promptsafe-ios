@@ -42,8 +42,12 @@ final class AnonymizerEngine {
             if let existing = placeholders[match.category]?[key] {
                 placeholder = existing
             } else {
-                counters[match.category, default: 0] += 1
-                placeholder = "[\(match.category.placeholderPrefix)_\(counters[match.category] ?? 1)]"
+                var candidate: String
+                repeat {
+                    counters[match.category, default: 0] += 1
+                    candidate = "[\(match.category.placeholderPrefix)_\(counters[match.category, default: 0])]"
+                } while text.contains(candidate)
+                placeholder = candidate
                 placeholders[match.category, default: [:]][key] = placeholder
             }
             return DetectedEntity(category: match.category, value: match.value, placeholder: placeholder, range: match.range)
@@ -96,12 +100,14 @@ final class AnonymizerEngine {
     }
 
     private func nameMatches(in text: String, basePriority: Int) -> [RawMatch] {
-        let tagger = NLTagger(tagSchemes: [.name])
+        guard !text.isEmpty else { return [] }
+        let tagger = NLTagger(tagSchemes: [.nameType])
+        let range = text.startIndex..<text.endIndex
         tagger.string = text
-        tagger.language = .german
+        tagger.setLanguage(.german, range: range)
 
         var wordRanges: [Range<String.Index>] = []
-        tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .name) { tag, range in
+        tagger.enumerateTags(in: range, unit: .word, scheme: .nameType) { tag, range in
             if tag == .personalName {
                 wordRanges.append(range)
             }
