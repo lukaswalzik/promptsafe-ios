@@ -1,0 +1,56 @@
+name: Release IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v4
+
+      - name: XcodeGen installieren
+        run: brew install xcodegen
+
+      - name: Xcode-Projekt generieren
+        run: xcodegen generate
+
+      - name: App ohne Signatur bauen
+        run: |
+          xcodebuild build \
+            -project PromptSafe.xcodeproj \
+            -scheme PromptSafe \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            -derivedDataPath build
+
+      - name: IPA packen
+        run: |
+          APP_PATH="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)"
+          if [ -z "$APP_PATH" ]; then
+            echo "Kein .app-Buildprodukt gefunden" >&2
+            exit 1
+          fi
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          rm -f PromptSafe.ipa
+          zip -r PromptSafe.ipa Payload
+
+      - name: IPA als Workflow-Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: PromptSafe.ipa
+          path: PromptSafe.ipa
+          retention-days: 30

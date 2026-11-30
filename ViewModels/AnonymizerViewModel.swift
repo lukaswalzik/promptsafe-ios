@@ -9,6 +9,8 @@ final class AnonymizerViewModel: ObservableObject {
     @Published private(set) var inputText = ""
     @Published private(set) var session: AnonymizationSession?
     @Published private(set) var isBusy = false
+    @Published private(set) var excludedEntities: [DetectedEntity] = []
+    @Published private(set) var customTerms: [CustomEntityTerm] = []
     @Published var errorMessage: String?
 
     private var sourcePDF: Data?
@@ -21,11 +23,18 @@ final class AnonymizerViewModel: ObservableObject {
         !isBusy && sourcePDF != nil && session?.entities.isEmpty == false
     }
 
+    var canReviewEntities: Bool {
+        guard session != nil else { return false }
+        return !(session?.entities.isEmpty ?? true) || !excludedEntities.isEmpty || !customTerms.isEmpty
+    }
+
     func editInput(_ text: String) {
         guard !isBusy, text != inputText else { return }
         inputText = text
         session = nil
         sourcePDF = nil
+        excludedEntities = []
+        customTerms = []
     }
 
     func anonymize() async {
@@ -94,6 +103,37 @@ final class AnonymizerViewModel: ObservableObject {
         AnonymizerEngine().rehydrate(text, in: session)
     }
 
+    func isEntityExcluded(_ entity: DetectedEntity) -> Bool {
+        excludedEntities.contains { $0.category == entity.category && $0.value == entity.value }
+    }
+
+    func toggleEntityRedaction(_ entity: DetectedEntity) {
+        if let index = excludedEntities.firstIndex(where: { $0.category == entity.category && $0.value == entity.value }) {
+            excludedEntities.remove(at: index)
+        } else {
+            excludedEntities.append(entity)
+        }
+        Task { await reanalyze() }
+    }
+
+    func addCustomTerm(value: String, category: EntityCategory) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !customTerms.contains(where: { $0.category == category && $0.value.caseInsensitiveCompare(trimmed) == .orderedSame }) else { return }
+        customTerms.append(CustomEntityTerm(value: trimmed, category: category))
+        Task { await reanalyze() }
+    }
+
+    func removeCustomTerm(_ term: CustomEntityTerm) {
+        customTerms.removeAll { $0.id == term.id }
+        Task { await reanalyze() }
+    }
+
+    private func reanalyze() async {
+        guard !isBusy, !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        session = await Self.analyze(inputText, excluding: excludedEntities, additionalTerms: customTerms)
+    }
+
     func copyLocally(_ text: String) {
         UIPasteboard.general.setItems(
             [[UTType.utf8PlainText.identifier: text]],
@@ -101,8 +141,8 @@ final class AnonymizerViewModel: ObservableObject {
         )
     }
 
-    private nonisolated static func analyze(_ text: String) async -> AnonymizationSession {
-        AnonymizerEngine().anonymize(text)
+    private nonisolated static func analyze(_ text: String, excluding: [DetectedEntity] = [], additionalTerms: [CustomEntityTerm] = []) async -> AnonymizationSession {
+        AnonymizerEngine().anonymize(text, excluding: excluding, additionalTerms: additionalTerms)
     }
 
     private nonisolated static func readPDF(at url: URL) async throws -> (Data, AnonymizationSession) {

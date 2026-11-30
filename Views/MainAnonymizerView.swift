@@ -11,6 +11,7 @@ struct MainAnonymizerView: View {
     @State private var exportDocument: RedactedPDFDocument?
     @State private var rehydrateSession: AnonymizationSession?
     @State private var copiedSessionID: UUID?
+    @State private var isReviewingEntities = false
 
     var body: some View {
         NavigationStack {
@@ -57,6 +58,9 @@ struct MainAnonymizerView: View {
         }
         .sheet(item: $rehydrateSession) { session in
             RehydrateView(session: session, model: model)
+        }
+        .sheet(isPresented: $isReviewingEntities) {
+            EntityReviewSheet(model: model)
         }
         .alert("Vorgang fehlgeschlagen", isPresented: Binding(
             get: { model.errorMessage != nil },
@@ -130,6 +134,15 @@ struct MainAnonymizerView: View {
                     .foregroundStyle(.secondary)
             } else {
                 placeholderChips(session.entities)
+            }
+
+            if model.canReviewEntities {
+                Button {
+                    isReviewingEntities = true
+                } label: {
+                    Label("Erkannte Begriffe prüfen", systemImage: "list.bullet.clipboard")
+                }
+                .buttonStyle(.bordered)
             }
 
             Button {

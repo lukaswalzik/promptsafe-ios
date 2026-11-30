@@ -32,7 +32,26 @@ final class AnonymizerEngine {
         ##/\b\d{5}\b/##
 
     func anonymize(_ text: String) -> AnonymizationSession {
-        let matches = detect(in: text)
+        anonymize(text, excluding: [], additionalTerms: [])
+    }
+
+    func anonymize(_ text: String, excluding excludedEntities: [DetectedEntity], additionalTerms: [CustomEntityTerm]) -> AnonymizationSession {
+        var matches = detect(in: text)
+
+        var customPriority = matches.count
+        for term in additionalTerms {
+            let value = term.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { continue }
+            for range in text.ranges(of: value, options: .caseInsensitive) {
+                matches.append(RawMatch(category: term.category, priority: customPriority, range: range, value: String(text[range])))
+                customPriority += 1
+            }
+        }
+
+        matches = resolveOverlaps(matches).filter { match in
+            !excludedEntities.contains { $0.category == match.category && $0.value == match.value }
+        }
+
         var counters: [EntityCategory: Int] = [:]
         var placeholders: [EntityCategory: [String: String]] = [:]
 
