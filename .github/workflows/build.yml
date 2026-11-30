@@ -1,0 +1,27 @@
+name: iOS 16 Build Check
+
+on:
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v4
+
+      - name: Swift-Syntax & iOS-16-Kompatibilität prüfen
+        run: |
+          if ls *.xcodeproj 1> /dev/null 2>&1; then
+            SCHEME=$(xcodebuild -list -json | python3 -c "import sys, json; print(json.load(sys.stdin)['project']['schemes'][0])")
+            xcodebuild build -scheme "$SCHEME" -destination 'platform=iOS Simulator,name=iPhone 16' IPHONEOS_DEPLOYMENT_TARGET=16.0 CODE_SIGNING_ALLOWED=NO
+          elif [ -f "Package.swift" ]; then
+            swift build
+          else
+            echo "Prüfe alle Swift-Dateien gegen iOS 16.0 SDK:"
+            SWIFT_FILES=$(find . -name "*.swift")
+            if [ -n "$SWIFT_FILES" ]; then
+              swiftc -typecheck $SWIFT_FILES -sdk $(xcrun --sdk iphonesimulator --show-sdk-path) -target arm64-apple-ios16.0-simulator
+            fi
+          fi
