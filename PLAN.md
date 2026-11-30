@@ -7,9 +7,9 @@
 - [x] Konsistente Platzhalter-Ersetzung (`[PERSON_1]`, `[IBAN_1]` etc.) inklusive Rückübersetzungs-Logik (`rehydrate`)
 
 ## Meilenstein 2: OCR- & PDF-Services [Agent: Mistral Large 4]
-- [ ] `OCRService.swift` mit Apple `Vision` (`de-DE`, `en-US`, `.accurate`) für Screenshots/Fotos bauen
-- [ ] `PDFService.swift` zum Auslesen von Text aus PDFs über `PDFKit` bauen
-- [ ] `PDFRedactionExporter.swift` für dauerhaft geschwärzte PDF-Exporte implementieren (Achtung: PDF-Koordinatensystem unten links beachten)
+- [x] `OCRService.swift` mit Apple `Vision` (`de-DE`, `en-US`, `.accurate`) für Screenshots/Fotos bauen
+- [x] `PDFService.swift` zum Auslesen von Text aus PDFs über `PDFKit` bauen
+- [x] `PDFRedactionExporter.swift` für dauerhaft geschwärzte PDF-Exporte implementieren (Achtung: PDF-Koordinatensystem unten links beachten)
 
 ## Meilenstein 3: Logik-Review & SwiftUI-Oberfläche [Agent: OpenAI Codex]
 - [ ] Bestehende Services auf iOS-16.0+-Kompatibilität und Bugfreiheit prüfen (ohne Architektur-Umbau)
