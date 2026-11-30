@@ -1,10 +1,10 @@
 # Projektplan: PromptSafe (iOS)
 
 ## Meilenstein 1: Grundgerüst & AnonymizerEngine [Agent: Mistral Large 4]
-- [ ] Ordnerstruktur anlegen (`App/`, `Models/`, `Services/`, `ViewModels/`, `Views/`)
-- [ ] Datenmodelle erstellen (`AnonymizationSession`, `DetectedEntity`, `EntityCategory`)
-- [ ] `AnonymizerEngine.swift` implementieren: Erkennung deutscher sensibler Daten (Namen via `NLTagger`, IBAN, PLZ, Datum, E-Mail, Telefon, Akten-/Steuernummern via Regex)
-- [ ] Konsistente Platzhalter-Ersetzung (`[PERSON_1]`, `[IBAN_1]` etc.) inklusive Rückübersetzungs-Logik (`rehydrate`)
+- [x] Ordnerstruktur anlegen (`App/`, `Models/`, `Services/`, `ViewModels/`, `Views/`)
+- [x] Datenmodelle erstellen (`AnonymizationSession`, `DetectedEntity`, `EntityCategory`)
+- [x] `AnonymizerEngine.swift` implementieren: Erkennung deutscher sensibler Daten (Namen via `NLTagger`, IBAN, PLZ, Datum, E-Mail, Telefon, Akten-/Steuernummern via Regex)
+- [x] Konsistente Platzhalter-Ersetzung (`[PERSON_1]`, `[IBAN_1]` etc.) inklusive Rückübersetzungs-Logik (`rehydrate`)
 
 ## Meilenstein 2: OCR- & PDF-Services [Agent: Mistral Large 4]
 - [ ] `OCRService.swift` mit Apple `Vision` (`de-DE`, `en-US`, `.accurate`) für Screenshots/Fotos bauen
