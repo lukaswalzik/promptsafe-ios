@@ -45,7 +45,7 @@ final class PDFRedactionExporter {
         }
         let data = NSMutableData()
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
-              let context = CGContext(consumer: consumer, mediaBox: nil) else {
+              let context = CGPDFContextCreate(consumer, nil, nil) else {
             throw PDFExportError.contextCreationFailed
         }
 
