@@ -42,9 +42,12 @@ final class AnonymizerEngine {
         for term in additionalTerms {
             let value = term.value.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty else { continue }
-            for range in text.ranges(of: value, options: .caseInsensitive) {
+            var searchStart = text.startIndex
+            while searchStart < text.endIndex,
+                  let range = text.range(of: value, options: .caseInsensitive, range: searchStart..<text.endIndex) {
                 matches.append(RawMatch(category: term.category, priority: customPriority, range: range, value: String(text[range])))
                 customPriority += 1
+                searchStart = range.upperBound
             }
         }
 
