@@ -26,3 +26,10 @@
 - [x] `PromptSafeApp.swift`: TabView mit „Schwärzen“ (`shield.lefthalf.filled`) und „Rückübersetzen“ (`arrow.uturn.backward.circle`), gemeinsames `AnonymizerViewModel` via `environmentObject`
 - [x] `MainAnonymizerView.swift`: Karten-Design (`systemGroupedBackground`, `secondarySystemGroupedBackground`, cornerRadius 14) mit Eingabe-Karte (TextEditor mit Rahmen & Platzhalter, Zwischenablage/Leeren, Screenshot/PDF-Import), „Jetzt anonymisieren“, „Begriffe prüfen“ und Ergebnis-Karte (hervorgehobene Platzhalter, Kopieren mit Haptik & „Kopiert!“, ShareLink fürs geschwärzte PDF)
 - [x] `RehydrateView.swift` als Tab im selben Karten-Design: Einfügen-Button für die KI-Antwort, Klartext-Karte mit Ein-Tap-Kopieren
+
+## Meilenstein 6: Nativer PDF-Picker & UI-Redesign [Agent: Mistral Large 4]
+- [x] `Views/Components/PDFDocumentPicker.swift`: `UIDocumentPickerViewController(forOpeningContentTypes: [UTType.pdf], asCopy: true)` als `UIViewControllerRepresentable` – `didPickDocumentsAt` liefert eine lesbare lokale Kopie, die direkt an `AnonymizerViewModel.importPDF(at:)` geht; `CFBundleDocumentTypes` (public.pdf / com.adobe.pdf) in `App/Info.plist` ergänzt
+- [x] UI-Redesign iOS 16: App-Header mit Icon-Badge (`shield.checkerboard`, Indigo-Verlauf), Titel „PromptSafe“ und grünem Pill „100 % Lokal & Offline“; Segmented Control „1. Schwärzen“ / „2. Rückübersetzen“ in `RootView`
+- [x] Eingabe-Karte mit 1pt-Rahmen (`Color.primary.opacity(0.1)`), Monospace-TextEditor, „Aus Zwischenablage einfügen“-Chip, gleichwertigen „Screenshot“/„PDF wählen“-Buttons
+- [x] Ergebnis-Karte mit farbigen Platzhalter-Chips, Zähler („n Begriffe geschwärzt“) und „Anpassen“-Button (EntityReviewSheet); großer Indigo-Gradient-Hauptbutton (52pt) mit Haptik & „Kopiert!“-Feedback; sekundärer ShareLink „Geschwärztes PDF teilen“
+- [x] `RehydrateView` im gleichen Design-System: „KI-Antwort einfügen“-Button und sofortige Klartext-Vorschau beim Tippen

@@ -1,35 +1,30 @@
 import PhotosUI
 import SwiftUI
-import UniformTypeIdentifiers
 import UIKit
 
 @MainActor
 struct MainAnonymizerView: View {
     @EnvironmentObject private var model: AnonymizerViewModel
     @State private var photo: PhotosPickerItem?
-    @State private var isImportingPDF = false
+    @State private var isPickingPDF = false
     @State private var isReviewingEntities = false
     @State private var copied = false
     @State private var redactedPDFURL: URL?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    inputCard
-                    if model.isBusy {
-                        ProgressView("Wird verarbeitet …")
-                    }
-                    if let session = model.session {
-                        resultCard(session)
-                    }
+        ScrollView {
+            VStack(spacing: 16) {
+                inputCard
+                if model.isBusy {
+                    ProgressView("Wird verarbeitet …")
                 }
-                .frame(maxWidth: 680)
-                .padding()
-                .frame(maxWidth: .infinity)
+                if let session = model.session {
+                    resultCard(session)
+                }
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("Schwärzen")
+            .frame(maxWidth: 680)
+            .padding()
+            .frame(maxWidth: .infinity)
         }
         .task(id: model.session?.id) {
             copied = false
@@ -42,12 +37,10 @@ struct MainAnonymizerView: View {
                 photo = nil
             }
         }
-        .fileImporter(isPresented: $isImportingPDF, allowedContentTypes: [UTType.pdf]) { result in
-            switch result {
-            case .success(let url):
+        .sheet(isPresented: $isPickingPDF) {
+            PDFDocumentPicker { url in
+                isPickingPDF = false
                 Task { await model.importPDF(at: url) }
-            case .failure(let error):
-                model.errorMessage = error.localizedDescription
             }
         }
         .sheet(isPresented: $isReviewingEntities) {
@@ -65,17 +58,40 @@ struct MainAnonymizerView: View {
 
     private var inputCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Originaltext")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Text("Originaltext")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {
+                    model.pasteFromClipboard()
+                } label: {
+                    Label("Aus Zwischenablage einfügen", systemImage: "doc.on.clipboard")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!model.canPasteFromClipboard)
+                Button {
+                    model.editInput("")
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .disabled(model.inputText.isEmpty)
+                .accessibilityLabel("Text leeren")
+            }
 
             ZStack(alignment: .topLeading) {
                 TextEditor(text: Binding(get: { model.inputText }, set: model.editInput))
                     .scrollContentBackground(.hidden)
+                    .font(.body.monospaced())
                     .frame(minHeight: 160)
                     .accessibilityLabel("Originaltext")
                 if model.inputText.isEmpty {
                     Text("Sensiblen Text hier einfügen oder Dokument importieren…")
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .padding(.top, 8)
                         .padding(.leading, 5)
@@ -84,74 +100,66 @@ struct MainAnonymizerView: View {
             }
             .padding(6)
             .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.secondary.opacity(0.35), lineWidth: 1))
-
-            HStack(spacing: 12) {
-                Button {
-                    model.pasteFromClipboard()
-                } label: {
-                    Label("Aus Zwischenablage einsetzen", systemImage: "doc.on.clipboard")
-                }
-                .buttonStyle(.bordered)
-                .disabled(!model.canPasteFromClipboard)
-                Spacer()
-                Button {
-                    model.editInput("")
-                } label: {
-                    Label("Leeren", systemImage: "xmark.circle.fill")
-                }
-                .buttonStyle(.bordered)
-                .disabled(model.inputText.isEmpty)
-            }
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1), lineWidth: 1))
 
             HStack(spacing: 12) {
                 PhotosPicker(selection: $photo, matching: .images) {
                     Label("Screenshot", systemImage: "photo")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(SecondaryButtonStyle())
                 Button {
-                    isImportingPDF = true
+                    isPickingPDF = true
                 } label: {
-                    Label("PDF", systemImage: "doc")
+                    Label("PDF wählen", systemImage: "doc")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(SecondaryButtonStyle())
             }
 
             Button {
                 Task { await model.anonymize() }
             } label: {
-                Label("Jetzt anonymisieren", systemImage: "shield.lefthalf.filled")
-                    .frame(maxWidth: .infinity)
+                Label("Text anonymisieren", systemImage: "shield.lefthalf.filled")
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(PrimaryButtonStyle())
             .disabled(!model.canAnonymize)
-
-            if model.canReviewEntities {
-                Button {
-                    isReviewingEntities = true
-                } label: {
-                    Label("Begriffe prüfen", systemImage: "list.bullet.clipboard")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            }
+            .opacity(model.canAnonymize ? 1.0 : 0.5)
         }
-        .padding()
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .cardStyle()
         .disabled(model.isBusy)
     }
 
     private func resultCard(_ session: AnonymizationSession) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Anonymisierter Text")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Text("Anonymisierter Text")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if !session.entities.isEmpty {
+                    Text(entityCountText(session.entities.count))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.indigo, in: Capsule())
+                }
+                if model.canReviewEntities {
+                    Button {
+                        isReviewingEntities = true
+                    } label: {
+                        Text("Anpassen")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
 
             Text(PlaceholderStyling.highlightedText(session.anonymizedText, entities: session.entities))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1), lineWidth: 1))
 
             if session.entities.isEmpty {
                 Text("Keine sensiblen Stellen erkannt.")
@@ -164,20 +172,23 @@ struct MainAnonymizerView: View {
             Button {
                 copyToClipboard(session.anonymizedText)
             } label: {
-                Label(copied ? "Kopiert!" : "Kopieren", systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
-                    .frame(maxWidth: .infinity)
+                Label(copied ? "Kopiert!" : "Anonymisierten Text kopieren",
+                      systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(PrimaryButtonStyle())
+            .animation(.easeInOut(duration: 0.2), value: copied)
 
             if let url = redactedPDFURL {
-                ShareLink(item: url, subject: Text("Geschwärztes PDF")) {
+                ShareLinkButton(item: url, subject: Text("Geschwärztes PDF")) {
                     Label("Geschwärztes PDF teilen", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity)
                 }
             }
         }
-        .padding()
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .cardStyle()
+    }
+
+    private func entityCountText(_ count: Int) -> String {
+        count == 1 ? "1 Begriff geschwärzt" : "\(count) Begriffe geschwärzt"
     }
 
     private func copyToClipboard(_ text: String) {
