@@ -122,6 +122,7 @@ struct MainAnonymizerView: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(!model.canAnonymize)
+            .opacity(model.canAnonymize ? 1.0 : 0.5)
         }
         .cardStyle()
         .disabled(model.isBusy)

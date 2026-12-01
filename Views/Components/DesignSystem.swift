@@ -26,7 +26,7 @@ struct PrimaryButtonStyle: ButtonStyle {
                 LinearGradient(colors: [.indigo, .blue], startPoint: .leading, endPoint: .trailing),
                 in: RoundedRectangle(cornerRadius: 14)
             )
-            .opacity(!configuration.isEnabled ? 0.5 : (configuration.isPressed ? 0.85 : 1.0))
+            .opacity(configuration.isPressed ? 0.85 : 1.0)
     }
 }
 
@@ -39,7 +39,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .frame(height: 44)
             .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.1), lineWidth: 1))
-            .opacity(!configuration.isEnabled ? 0.5 : (configuration.isPressed ? 0.7 : 1.0))
+            .opacity(configuration.isPressed ? 0.7 : 1.0)
     }
 }
 
