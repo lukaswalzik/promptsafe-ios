@@ -5,30 +5,67 @@ import UIKit
 @MainActor
 struct MainAnonymizerView: View {
     @EnvironmentObject private var model: AnonymizerViewModel
+    let onSwitchToRehydrate: () -> Void
+
+    @FocusState private var isInputFocused: Bool
     @State private var photo: PhotosPickerItem?
     @State private var isPickingPDF = false
     @State private var isReviewingEntities = false
     @State private var copied = false
-    @State private var redactedPDFURL: URL?
+    @State private var copyResetTask: Task<Void, Never>?
+    @State private var clipboardEmptyHint = false
+    @State private var clipboardHintTask: Task<Void, Never>?
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                inputCard
-                if model.isBusy {
-                    ProgressView("Wird verarbeitet …")
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 16) {
+                    inputCard
+                    if model.isBusy {
+                        busyCard
+                    }
+                    if let session = model.session {
+                        AnonymizedResultCard(
+                            session: session,
+                            isPreparingPDF: model.isPreparingPDF,
+                            redactedPDFURL: model.redactedPDFURL,
+                            pdfExportError: model.pdfExportError,
+                            copied: copied,
+                            onReview: { isReviewingEntities = true },
+                            onCopy: { copyToClipboard(session.anonymizedText) },
+                            onRetryPDF: { model.retryPDFExport() },
+                            onSwitchToRehydrate: onSwitchToRehydrate
+                        )
+                        .id("resultCard")
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
                 }
-                if let session = model.session {
-                    resultCard(session)
+                .frame(maxWidth: 680)
+                .padding(.horizontal)
+                .padding(.top, 4)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: model.session?.id) { newId in
+                copied = false
+                copyResetTask?.cancel()
+                if newId != nil {
+                    isInputFocused = false
+                    withAnimation(.easeOut(duration: 0.3)) {
+                        proxy.scrollTo("resultCard", anchor: .top)
+                    }
                 }
             }
-            .frame(maxWidth: 680)
-            .padding()
-            .frame(maxWidth: .infinity)
         }
-        .task(id: model.session?.id) {
-            copied = false
-            await prepareRedactedPDF()
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Fertig") {
+                    isInputFocused = false
+                }
+                .fontWeight(.semibold)
+            }
         }
         .onChange(of: photo) { item in
             guard let item else { return }
@@ -38,10 +75,15 @@ struct MainAnonymizerView: View {
             }
         }
         .sheet(isPresented: $isPickingPDF) {
-            PDFDocumentPicker { url in
-                isPickingPDF = false
-                Task { await model.importPDF(at: url) }
-            }
+            PDFDocumentPicker(
+                onPick: { url in
+                    isPickingPDF = false
+                    Task { await model.importPDF(at: url) }
+                },
+                onCancel: {
+                    isPickingPDF = false
+                }
+            )
         }
         .sheet(isPresented: $isReviewingEntities) {
             EntityReviewSheet(model: model)
@@ -58,154 +100,125 @@ struct MainAnonymizerView: View {
 
     private var inputCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("Originaltext")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button {
-                    model.pasteFromClipboard()
+                    if !model.pasteFromClipboard() {
+                        showClipboardEmptyHint()
+                    }
                 } label: {
-                    Label("Aus Zwischenablage einfügen", systemImage: "doc.on.clipboard")
+                    Label(clipboardEmptyHint ? "Leer" : "Einfügen", systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(CompactChipButtonStyle(tint: clipboardEmptyHint ? .secondary : PromptSafeTheme.brandAccent))
+                .disabled(model.isBusy)
+
+                if !model.inputText.isEmpty {
+                    Button {
+                        model.editInput("")
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Text leeren")
+                }
+            }
+
+            if let source = model.sourceInfo {
+                HStack(spacing: 6) {
+                    Image(systemName: source.iconName)
                         .font(.caption.weight(.semibold))
+                    Text(source.label)
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(!model.canPasteFromClipboard)
-                Button {
-                    model.editInput("")
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .disabled(model.inputText.isEmpty)
-                .accessibilityLabel("Text leeren")
+                .foregroundStyle(PromptSafeTheme.brandAccent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(PromptSafeTheme.brandAccent.opacity(0.1), in: Capsule())
             }
 
             ZStack(alignment: .topLeading) {
                 TextEditor(text: Binding(get: { model.inputText }, set: model.editInput))
+                    .focused($isInputFocused)
                     .scrollContentBackground(.hidden)
-                    .font(.body.monospaced())
-                    .frame(minHeight: 160)
+                    .font(.callout.monospaced())
+                    .frame(minHeight: 150)
                     .accessibilityLabel("Originaltext")
                 if model.inputText.isEmpty {
-                    Text("Sensiblen Text hier einfügen oder Dokument importieren…")
-                        .font(.body)
+                    Text("Sensiblen Text hier einfügen oder Screenshot / PDF importieren …")
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                         .padding(.top, 8)
                         .padding(.leading, 5)
                         .allowsHitTesting(false)
                 }
             }
-            .padding(6)
-            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1), lineWidth: 1))
+            .padding(8)
+            .editorBoxStyle(isFocused: isInputFocused)
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 PhotosPicker(selection: $photo, matching: .images) {
                     Label("Screenshot", systemImage: "photo")
                 }
                 .buttonStyle(SecondaryButtonStyle())
+
                 Button {
+                    isInputFocused = false
                     isPickingPDF = true
                 } label: {
-                    Label("PDF wählen", systemImage: "doc")
+                    Label("PDF wählen", systemImage: "doc.text")
                 }
                 .buttonStyle(SecondaryButtonStyle())
             }
 
             Button {
+                isInputFocused = false
                 Task { await model.anonymize() }
             } label: {
                 Label("Text anonymisieren", systemImage: "shield.lefthalf.filled")
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(!model.canAnonymize)
-            .opacity(model.canAnonymize ? 1.0 : 0.5)
         }
         .cardStyle()
         .disabled(model.isBusy)
     }
 
-    private func resultCard(_ session: AnonymizationSession) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Anonymisierter Text")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if !session.entities.isEmpty {
-                    Text(entityCountText(session.entities.count))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Color.indigo, in: Capsule())
-                }
-                if model.canReviewEntities {
-                    Button {
-                        isReviewingEntities = true
-                    } label: {
-                        Text("Anpassen")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-            }
-
-            Text(PlaceholderStyling.highlightedText(session.anonymizedText, entities: session.entities))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1), lineWidth: 1))
-
-            if session.entities.isEmpty {
-                Text("Keine sensiblen Stellen erkannt.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                PlaceholderChipsView(entities: session.entities)
-            }
-
-            Button {
-                copyToClipboard(session.anonymizedText)
-            } label: {
-                Label(copied ? "Kopiert!" : "Anonymisierten Text kopieren",
-                      systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .animation(.easeInOut(duration: 0.2), value: copied)
-
-            if let url = redactedPDFURL {
-                ShareLinkButton(item: url, subject: Text("Geschwärztes PDF")) {
-                    Label("Geschwärztes PDF teilen", systemImage: "square.and.arrow.up")
-                }
-            }
+    private var busyCard: some View {
+        HStack(spacing: 12) {
+            ProgressView()
+            Text("Wird lokal verarbeitet …")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            Spacer()
         }
         .cardStyle()
     }
 
-    private func entityCountText(_ count: Int) -> String {
-        count == 1 ? "1 Begriff geschwärzt" : "\(count) Begriffe geschwärzt"
-    }
-
     private func copyToClipboard(_ text: String) {
         model.copyLocally(text)
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
         copied = true
+        copyResetTask?.cancel()
+        copyResetTask = Task {
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled else { return }
+            copied = false
+        }
     }
 
-    private func prepareRedactedPDF() async {
-        guard model.canExportPDF,
-              let data = await model.makeRedactedPDF() else {
-            redactedPDFURL = nil
-            return
+    private func showClipboardEmptyHint() {
+        clipboardEmptyHint = true
+        clipboardHintTask?.cancel()
+        clipboardHintTask = Task {
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
+            clipboardEmptyHint = false
         }
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("PromptSafe-geschwaerzt-\(UUID().uuidString).pdf")
-        try? data.write(to: url, options: .atomic)
-        redactedPDFURL = url
     }
 }

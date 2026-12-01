@@ -32,4 +32,16 @@ enum EntityCategory: String, Codable, CaseIterable {
         case .fileNumber: return "Akten-/Steuernummer"
         }
     }
+
+    var iconName: String {
+        switch self {
+        case .person: return "person.fill"
+        case .iban: return "creditcard.fill"
+        case .email: return "envelope.fill"
+        case .phone: return "phone.fill"
+        case .postalCode: return "mappin.circle.fill"
+        case .date: return "calendar"
+        case .fileNumber: return "doc.text.fill"
+        }
+    }
 }
