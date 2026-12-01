@@ -26,10 +26,10 @@ enum PlaceholderStyling {
     static func chipColor(_ category: EntityCategory) -> Color {
         switch category {
         case .person: return .blue
-        case .iban: return .purple
+        case .iban: return .orange
         case .email: return .teal
         case .phone: return .green
-        case .postalCode: return .orange
+        case .postalCode: return .purple
         case .date: return .pink
         case .fileNumber: return .indigo
         }
