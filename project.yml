@@ -15,19 +15,18 @@ targets:
   PromptSafe:
     type: application
     platform: iOS
-    bundleId: com.promptsafe.app
     deploymentTarget:
       iOS: "16.0"
     sources:
       - path: App
-        excludes:
-          - Info.plist
       - path: Models
       - path: Services
       - path: ViewModels
       - path: Views
-    info:
-      path: App/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.promptsafe.app
+        INFOPLIST_FILE: App/Info.plist
 
 schemes:
   PromptSafe:
