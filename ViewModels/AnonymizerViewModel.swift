@@ -37,6 +37,15 @@ final class AnonymizerViewModel: ObservableObject {
         customTerms = []
     }
 
+    var canPasteFromClipboard: Bool {
+        !isBusy && !(UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
+    func pasteFromClipboard() {
+        guard let text = UIPasteboard.general.string else { return }
+        editInput(text)
+    }
+
     func anonymize() async {
         guard canAnonymize else { return }
         isBusy = true
@@ -146,14 +155,11 @@ final class AnonymizerViewModel: ObservableObject {
     }
 
     private nonisolated static func readPDF(at url: URL) async throws -> (Data, AnonymizationSession) {
-        let data: Data
-        do {
-            let hasAccess = url.startAccessingSecurityScopedResource()
-            defer {
-                if hasAccess { url.stopAccessingSecurityScopedResource() }
-            }
-            data = try Data(contentsOf: url)
+        let hasAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if hasAccess { url.stopAccessingSecurityScopedResource() }
         }
+        let data = try Data(contentsOf: url)
         guard let document = PDFDocument(data: data), !document.isLocked, document.pageCount > 0 else {
             throw PDFServiceError.documentNotReadable
         }

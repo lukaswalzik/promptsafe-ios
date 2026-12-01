@@ -20,3 +20,9 @@
 ## Meilenstein 4: Feinschliff & manuelle Kontrolle [Agent: Mistral Large 4 / OpenAI Codex]
 - [x] `EntityReviewSheet.swift`: Einzelne erkannte Begriffe per Tap freigeben oder eigene Wörter manuell zur Schwärzungsliste hinzufügen
 - [x] Abschlussprüfung gegen `AGENTS.md` und Test mit deutschen Beispieldokumenten (Arztbrief & Mietvertrag)
+
+## Meilenstein 5: PDF-Import-Fix & Tab-Navigation [Agent: Mistral Large 4]
+- [x] PDF-Import gehärtet: `.fileImporter` explizit mit `[UTType.pdf]`, `url.startAccessingSecurityScopedResource()`/`defer stop…` um den gesamten PDF-Lesevorgang in `AnonymizerViewModel.readPDF`
+- [x] `PromptSafeApp.swift`: TabView mit „Schwärzen“ (`shield.lefthalf.filled`) und „Rückübersetzen“ (`arrow.uturn.backward.circle`), gemeinsames `AnonymizerViewModel` via `environmentObject`
+- [x] `MainAnonymizerView.swift`: Karten-Design (`systemGroupedBackground`, `secondarySystemGroupedBackground`, cornerRadius 14) mit Eingabe-Karte (TextEditor mit Rahmen & Platzhalter, Zwischenablage/Leeren, Screenshot/PDF-Import), „Jetzt anonymisieren“, „Begriffe prüfen“ und Ergebnis-Karte (hervorgehobene Platzhalter, Kopieren mit Haptik & „Kopiert!“, ShareLink fürs geschwärzte PDF)
+- [x] `RehydrateView.swift` als Tab im selben Karten-Design: Einfügen-Button für die KI-Antwort, Klartext-Karte mit Ein-Tap-Kopieren
