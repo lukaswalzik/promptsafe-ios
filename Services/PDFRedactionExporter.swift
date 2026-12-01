@@ -116,7 +116,7 @@ final class PDFRedactionExporter {
             context.restoreGState()
             context.setFillColor(UIColor.black.cgColor)
             for rect in redactionRects {
-                context.fill(rect)
+                context.fill(rect.insetBy(dx: -1.5, dy: -1.0))
             }
         }
         return image.cgImage

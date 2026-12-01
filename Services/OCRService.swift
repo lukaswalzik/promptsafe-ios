@@ -34,13 +34,7 @@ final class OCRService {
     }
 
     func recognizeText(in image: UIImage) async throws -> String {
-        guard let cgImage = image.cgImage else {
-            throw OCRError.noImage
-        }
-        let handler = VNImageRequestHandler(cgImage: cgImage,
-                                             orientation: image.imageOrientation.cgImageOrientation,
-                                             options: [:])
-        let result = try await recognize(with: handler)
+        let result = try await recognize(in: image)
         return result.text
     }
 
@@ -51,12 +45,15 @@ final class OCRService {
     }
 
     func recognize(in image: UIImage) async throws -> OCRTextResult {
-        guard let cgImage = image.cgImage else {
+        let orientation = image.imageOrientation.cgImageOrientation
+        let handler: VNImageRequestHandler
+        if let cgImage = image.cgImage {
+            handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
+        } else if let ciImage = image.ciImage {
+            handler = VNImageRequestHandler(ciImage: ciImage, orientation: orientation, options: [:])
+        } else {
             throw OCRError.noImage
         }
-        let handler = VNImageRequestHandler(cgImage: cgImage,
-                                             orientation: image.imageOrientation.cgImageOrientation,
-                                             options: [:])
         return try await recognize(with: handler)
     }
 
@@ -71,9 +68,37 @@ final class OCRService {
             throw OCRError.recognitionFailed(error.localizedDescription)
         }
         let observations = request.results ?? []
-        let sorted = observations.sorted { $0.boundingBox.midY > $1.boundingBox.midY }
-        let lines = sorted.compactMap { $0.topCandidates(1).first?.string }
-        return OCRTextResult(text: lines.joined(separator: "\n"), observations: sorted)
+        let lines = Self.groupIntoReadingOrder(observations)
+        let sortedObservations = lines.flatMap { $0 }
+        let text = lines
+            .map { line in
+                line.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        return OCRTextResult(text: text, observations: sortedObservations)
+    }
+
+    private static func groupIntoReadingOrder(_ observations: [VNRecognizedTextObservation]) -> [[VNRecognizedTextObservation]] {
+        let topToBottom = observations.sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+        var lines: [[VNRecognizedTextObservation]] = []
+
+        for observation in topToBottom {
+            let box = observation.boundingBox
+            if let lastIndex = lines.indices.last,
+               let anchor = lines[lastIndex].first?.boundingBox {
+                let tolerance = max(box.height, anchor.height) * 0.55
+                if abs(box.midY - anchor.midY) <= tolerance {
+                    lines[lastIndex].append(observation)
+                    continue
+                }
+            }
+            lines.append([observation])
+        }
+
+        return lines.map { line in
+            line.sorted { $0.boundingBox.minX < $1.boundingBox.minX }
+        }
     }
 }
 

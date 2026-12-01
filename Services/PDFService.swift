@@ -8,15 +8,15 @@ enum PDFServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .documentNotReadable:
-            return "PDF konnte nicht geladen werden."
+            return "PDF konnte nicht geladen werden oder ist passwortgeschützt."
         case .noTextFound:
-            return "Kein extrahierbarer Text im PDF gefunden."
+            return "Kein extrahierbarer Text im PDF gefunden (möglicherweise ein reiner Scan)."
         }
     }
 }
 
 struct PDFPageText: Identifiable, Equatable {
-    let id = UUID()
+    var id: Int { pageIndex }
     let pageIndex: Int
     let text: String
 }
@@ -56,6 +56,7 @@ final class PDFService {
         let searchableValues = Set(values.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
         var missingValues = searchableValues
         var rects: [Int: [CGRect]] = [:]
+
         for pageIndex in 0..<document.pageCount {
             guard let page = document.page(at: pageIndex), let pageText = page.string else {
                 continue
@@ -63,7 +64,7 @@ final class PDFService {
             let nsText = pageText as NSString
             for value in searchableValues {
                 var searchRange = NSRange(location: 0, length: nsText.length)
-                while searchRange.location <= nsText.length {
+                while searchRange.location < nsText.length {
                     let found = nsText.range(of: value, options: .caseInsensitive, range: searchRange)
                     if found.location == NSNotFound {
                         break
@@ -71,10 +72,8 @@ final class PDFService {
                     guard let selection = page.selection(for: found) else {
                         throw PDFExportError.missingRedactionBounds
                     }
-                    let lineBounds = selection.selectionsByLine().map { $0.bounds(for: page) }
-                    guard !lineBounds.isEmpty, lineBounds.allSatisfy({
-                        !$0.isEmpty && !$0.isInfinite && page.bounds(for: .mediaBox).intersects($0)
-                    }) else {
+                    let lineBounds = validLineBounds(from: selection, on: page)
+                    guard !lineBounds.isEmpty else {
                         throw PDFExportError.missingRedactionBounds
                     }
                     rects[pageIndex, default: []].append(contentsOf: lineBounds)
@@ -84,9 +83,38 @@ final class PDFService {
                 }
             }
         }
+
+        // Fallback via PDFKit's document-wide search (handles ligatures & wrapped text)
+        for value in Array(missingValues) {
+            let selections = document.findString(value, withOptions: .caseInsensitive)
+            var matched = false
+            for selection in selections {
+                for page in selection.pages {
+                    let pageIndex = document.index(for: page)
+                    guard pageIndex != NSNotFound else { continue }
+                    let lineBounds = validLineBounds(from: selection, on: page)
+                    if !lineBounds.isEmpty {
+                        rects[pageIndex, default: []].append(contentsOf: lineBounds)
+                        matched = true
+                    }
+                }
+            }
+            if matched {
+                missingValues.remove(value)
+            }
+        }
+
         guard missingValues.isEmpty else {
             throw PDFExportError.missingRedactionBounds
         }
         return rects
+    }
+
+    private func validLineBounds(from selection: PDFSelection, on page: PDFPage) -> [CGRect] {
+        let mediaBox = page.bounds(for: .mediaBox)
+        return selection.selectionsByLine()
+            .filter { $0.pages.contains(page) }
+            .map { $0.bounds(for: page) }
+            .filter { !$0.isEmpty && !$0.isInfinite && mediaBox.intersects($0) }
     }
 }

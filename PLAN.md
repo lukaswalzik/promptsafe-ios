@@ -33,3 +33,11 @@
 - [x] Eingabe-Karte mit 1pt-Rahmen (`Color.primary.opacity(0.1)`), Monospace-TextEditor, „Aus Zwischenablage einfügen“-Chip, gleichwertigen „Screenshot“/„PDF wählen“-Buttons
 - [x] Ergebnis-Karte mit farbigen Platzhalter-Chips, Zähler („n Begriffe geschwärzt“) und „Anpassen“-Button (EntityReviewSheet); großer Indigo-Gradient-Hauptbutton (52pt) mit Haptik & „Kopiert!“-Feedback; sekundärer ShareLink „Geschwärztes PDF teilen“
 - [x] `RehydrateView` im gleichen Design-System: „KI-Antwort einfügen“-Button und sofortige Klartext-Vorschau beim Tippen
+
+## Meilenstein 7: Projekt-Review, Bugfixes & UX-/Design-Feinschliff
+- [x] `EntityReviewSheet` & `AnonymizerViewModel`: Deaktivierte Begriffe bleiben stabil & dedupliziert in der Prüfliste (wieder einschaltbar), „Anpassen“ immer erreichbar, eigene Begriffe mit Trefferanzahl & Wisch-Löschen
+- [x] `AnonymizerEngine`: IBAN-Ende bereinigt (kein Verschlucken von `BIC`/`EUR`), mehr deutsche Telefonformate (`+49 (0) …`, `(030) …`, `030 / …`) & `St.-Nr.`, kein Namens-Merge über Zeilenumbrüche, höhere Priorität für eigene Begriffe, normalisierte Ausschlüsse & Single-Pass-Rückübersetzung mit Trefferzähler
+- [x] `OCRService`, `PDFService` & `PDFRedactionExporter`: Zeilen-Gruppierung links-nach-rechts bei OCR, `PDFDocument.findString`-Fallback für umgebrochene/Ligatur-Treffer, sicherer Überstand der Schwärzungsbalken
+- [x] `AnonymizerViewModel` & `Info.plist`: iOS-16-Zwischenablage-Fix (kein System-Paste-Prompt beim Rendern), Reset alter Ausschlüsse/Begriffe bei neuem Import, nicht-blockierender PDF-Export inkl. Temp-Datei-Bereinigung, erhaltene KI-Antwort beim Tab-Wechsel, `UILaunchScreen` & `onOpenURL` für PDFs
+- [x] UI- & UX-Feinschliff (`DesignSystem`, `RootView`, `MainAnonymizerView`, `AnonymizedResultCard`, `RehydrateView`, `PlaceholderStyling`): Light/Dark-optimiertes Theme mit Continuous Corners, animierter Schritt-Umschalter mit Sitzungs-Indikator, Auto-Scroll zum Ergebnis, Tastatur-„Fertig“-Leiste, Dynamic-Type-Highlighting, direktes „Weiter zu 2. Rückübersetzen“ & automatischer „Kopiert!“-Reset
+

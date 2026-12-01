@@ -7,54 +7,106 @@ import UniformTypeIdentifiers
 @MainActor
 final class AnonymizerViewModel: ObservableObject {
     @Published private(set) var inputText = ""
+    @Published private(set) var sourceInfo: InputSource?
     @Published private(set) var session: AnonymizationSession?
     @Published private(set) var isBusy = false
-    @Published private(set) var excludedEntities: [DetectedEntity] = []
-    @Published private(set) var customTerms: [CustomEntityTerm] = []
+    @Published private(set) var isPreparingPDF = false
+    @Published private(set) var redactedPDFURL: URL?
+    @Published private(set) var pdfExportError: String?
+    @Published var excludedEntities: [DetectedEntity] = []
+    @Published var customTerms: [CustomEntityTerm] = []
+    @Published var rehydrateInput = ""
     @Published var errorMessage: String?
 
+    var baselineEntities: [DetectedEntity] = []
     private var sourcePDF: Data?
+    private var reanalyzeTask: Task<Void, Never>?
+    private var pdfExportTask: Task<Void, Never>?
 
     var canAnonymize: Bool {
         !isBusy && !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var canExportPDF: Bool {
-        !isBusy && sourcePDF != nil && session?.entities.isEmpty == false
+        sourcePDF != nil && session?.entities.isEmpty == false
     }
 
     var canReviewEntities: Bool {
-        guard session != nil else { return false }
-        return !(session?.entities.isEmpty ?? true) || !excludedEntities.isEmpty || !customTerms.isEmpty
+        session != nil
+    }
+
+    var hasAnyContent: Bool {
+        !inputText.isEmpty || session != nil || !rehydrateInput.isEmpty
     }
 
     func editInput(_ text: String) {
         guard !isBusy, text != inputText else { return }
+        cancelBackgroundTasks()
+        clearRedactedPDFFile()
         inputText = text
-        session = nil
+        sourceInfo = nil
         sourcePDF = nil
+        session = nil
+        baselineEntities = []
         excludedEntities = []
         customTerms = []
     }
 
-    var canPasteFromClipboard: Bool {
-        !isBusy && !(UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    func resetAll() {
+        guard !isBusy else { return }
+        cancelBackgroundTasks()
+        clearRedactedPDFFile()
+        inputText = ""
+        rehydrateInput = ""
+        sourceInfo = nil
+        sourcePDF = nil
+        session = nil
+        baselineEntities = []
+        excludedEntities = []
+        customTerms = []
+        errorMessage = nil
     }
 
-    func pasteFromClipboard() {
-        guard let text = UIPasteboard.general.string else { return }
+    @discardableResult
+    func pasteFromClipboard() -> Bool {
+        guard !isBusy, let text = UIPasteboard.general.string,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
         editInput(text)
+        return true
+    }
+
+    @discardableResult
+    func pasteRehydrateInput() -> Bool {
+        guard !isBusy, let text = UIPasteboard.general.string,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
+        rehydrateInput = text
+        return true
     }
 
     func anonymize() async {
         guard canAnonymize else { return }
+        cancelBackgroundTasks()
         isBusy = true
         defer { isBusy = false }
-        session = await Self.analyze(inputText)
+
+        let text = inputText
+        let baseline = await Self.analyze(text)
+        baselineEntities = baseline.entities
+        if excludedEntities.isEmpty && customTerms.isEmpty {
+            session = baseline
+        } else {
+            session = await Self.analyze(text, excluding: excludedEntities, additionalTerms: customTerms)
+        }
+        schedulePDFPreparation()
     }
 
     func importScreenshot(loadData: () async throws -> Data?) async {
         guard !isBusy else { return }
+        cancelBackgroundTasks()
         isBusy = true
         defer { isBusy = false }
 
@@ -67,9 +119,7 @@ final class AnonymizerViewModel: ObservableObject {
             }
             let result = await Self.analyze(text)
             try Task.checkCancellation()
-            inputText = text
-            sourcePDF = nil
-            session = result
+            applyImportedDocument(text: text, result: result, source: .screenshot, pdfData: nil)
         } catch is CancellationError {
             return
         } catch {
@@ -79,15 +129,17 @@ final class AnonymizerViewModel: ObservableObject {
 
     func importPDF(at url: URL) async {
         guard !isBusy else { return }
+        cancelBackgroundTasks()
         isBusy = true
         defer { isBusy = false }
 
         do {
-            let (data, result) = try await Self.readPDF(at: url)
+            let (data, pageCount, result) = try await Self.readPDF(at: url)
             try Task.checkCancellation()
-            inputText = result.originalText
-            sourcePDF = data
-            session = result
+            let fileName = url.deletingPathExtension().lastPathComponent
+            let displayName = fileName.isEmpty ? "PDF-Dokument" : fileName
+            applyImportedDocument(text: result.originalText, result: result,
+                                  source: .pdf(name: displayName, pageCount: pageCount), pdfData: data)
         } catch is CancellationError {
             return
         } catch {
@@ -95,52 +147,19 @@ final class AnonymizerViewModel: ObservableObject {
         }
     }
 
-    func makeRedactedPDF() async -> Data? {
-        guard canExportPDF, let sourcePDF, let session else { return nil }
-        isBusy = true
-        defer { isBusy = false }
-
-        do {
-            return try await Self.redactPDF(sourcePDF, entities: session.entities)
-        } catch {
-            errorMessage = error.localizedDescription
-            return nil
-        }
+    func retryPDFExport() {
+        schedulePDFPreparation()
     }
 
     func rehydrate(_ text: String, in session: AnonymizationSession) -> String {
         AnonymizerEngine().rehydrate(text, in: session)
     }
 
-    func isEntityExcluded(_ entity: DetectedEntity) -> Bool {
-        excludedEntities.contains { $0.category == entity.category && $0.value == entity.value }
-    }
-
-    func toggleEntityRedaction(_ entity: DetectedEntity) {
-        if let index = excludedEntities.firstIndex(where: { $0.category == entity.category && $0.value == entity.value }) {
-            excludedEntities.remove(at: index)
-        } else {
-            excludedEntities.append(entity)
-        }
-        Task { await reanalyze() }
-    }
-
-    func addCustomTerm(value: String, category: EntityCategory) {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              !customTerms.contains(where: { $0.category == category && $0.value.caseInsensitiveCompare(trimmed) == .orderedSame }) else { return }
-        customTerms.append(CustomEntityTerm(value: trimmed, category: category))
-        Task { await reanalyze() }
-    }
-
-    func removeCustomTerm(_ term: CustomEntityTerm) {
-        customTerms.removeAll { $0.id == term.id }
-        Task { await reanalyze() }
-    }
-
-    private func reanalyze() async {
-        guard !isBusy, !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        session = await Self.analyze(inputText, excluding: excludedEntities, additionalTerms: customTerms)
+    func rehydrateCurrentInput() -> RehydrationResult? {
+        guard let session else { return nil }
+        let trimmed = rehydrateInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return AnonymizerEngine().rehydrateWithCount(trimmed, in: session)
     }
 
     func copyLocally(_ text: String) {
@@ -150,11 +169,82 @@ final class AnonymizerViewModel: ObservableObject {
         )
     }
 
+    func scheduleReanalyze() {
+        let text = inputText
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let excluded = excludedEntities
+        let terms = customTerms
+
+        reanalyzeTask?.cancel()
+        reanalyzeTask = Task {
+            let updated = await Self.analyze(text, excluding: excluded, additionalTerms: terms)
+            guard !Task.isCancelled else { return }
+            self.session = updated
+            self.schedulePDFPreparation()
+        }
+    }
+
+    private func applyImportedDocument(text: String, result: AnonymizationSession, source: InputSource, pdfData: Data?) {
+        clearRedactedPDFFile()
+        inputText = text
+        rehydrateInput = ""
+        sourceInfo = source
+        sourcePDF = pdfData
+        excludedEntities = []
+        customTerms = []
+        baselineEntities = result.entities
+        session = result
+        schedulePDFPreparation()
+    }
+
+    private func schedulePDFPreparation() {
+        pdfExportTask?.cancel()
+        clearRedactedPDFFile()
+        guard let sourcePDF, let entities = session?.entities, !entities.isEmpty else {
+            isPreparingPDF = false
+            return
+        }
+        isPreparingPDF = true
+        pdfExportTask = Task {
+            do {
+                let data = try await Self.redactPDF(sourcePDF, entities: entities)
+                guard !Task.isCancelled else { return }
+                let url = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("PromptSafe-geschwaerzt-\(UUID().uuidString).pdf")
+                try data.write(to: url, options: .atomic)
+                self.redactedPDFURL = url
+                self.pdfExportError = nil
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.pdfExportError = error.localizedDescription
+            }
+            self.isPreparingPDF = false
+        }
+    }
+
+    private func cancelBackgroundTasks() {
+        reanalyzeTask?.cancel()
+        reanalyzeTask = nil
+        pdfExportTask?.cancel()
+        pdfExportTask = nil
+        isPreparingPDF = false
+    }
+
+    private func clearRedactedPDFFile() {
+        if let url = redactedPDFURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        redactedPDFURL = nil
+        pdfExportError = nil
+    }
+
     private nonisolated static func analyze(_ text: String, excluding: [DetectedEntity] = [], additionalTerms: [CustomEntityTerm] = []) async -> AnonymizationSession {
         AnonymizerEngine().anonymize(text, excluding: excluding, additionalTerms: additionalTerms)
     }
 
-    private nonisolated static func readPDF(at url: URL) async throws -> (Data, AnonymizationSession) {
+    private nonisolated static func readPDF(at url: URL) async throws -> (Data, Int, AnonymizationSession) {
         let hasAccess = url.startAccessingSecurityScopedResource()
         defer {
             if hasAccess { url.stopAccessingSecurityScopedResource() }
@@ -167,7 +257,7 @@ final class AnonymizerViewModel: ObservableObject {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PDFServiceError.noTextFound
         }
-        return (data, AnonymizerEngine().anonymize(text))
+        return (data, document.pageCount, AnonymizerEngine().anonymize(text))
     }
 
     private nonisolated static func redactPDF(_ data: Data, entities: [DetectedEntity]) async throws -> Data {
